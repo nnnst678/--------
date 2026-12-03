@@ -1,0 +1,265 @@
+openapi: 3.0.3
+info:
+  title: Online Chat API
+  version: 1.0.0
+  description: |
+    REST API учебного приложения «Онлайн-чат». Обмен сообщениями в реальном времени
+    выполняется по WebSocket (`/ws`, протокол описан в README и отчёте).
+    Аутентификация: заголовок `Authorization: Bearer <JWT>`.
+servers:
+  - url: http://localhost:3000
+tags:
+  - { name: Auth, description: Регистрация, вход, профиль }
+  - { name: Rooms, description: Комнаты (CRUD) }
+  - { name: Messages, description: Сообщения (CRUD) }
+  - { name: Admin, description: Администрирование (только роль admin) }
+  - { name: System, description: Служебные методы }
+paths:
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация нового пользователя
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses:
+        '201': { description: Создан, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: Имя занято, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Учётная запись заблокирована, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Текущий пользователь
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { user: { $ref: '#/components/schemas/User' } } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/password:
+    post:
+      tags: [Auth]
+      summary: Смена пароля
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [oldPassword, newPassword], properties: { oldPassword: { type: string }, newPassword: { type: string, minLength: 8, maxLength: 72 } } } } }
+      responses:
+        '204': { description: Пароль изменён }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/rooms:
+    get:
+      tags: [Rooms]
+      summary: Список комнат (поиск и пагинация). Доступен гостю
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Поиск по названию без учёта регистра }
+        - { $ref: '#/components/parameters/Page' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RoomPage' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Rooms]
+      summary: Создать комнату
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomInput' } } } }
+      responses:
+        '201': { description: Создана, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { description: Название занято, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/rooms/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Rooms]
+      summary: Получить комнату
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Rooms]
+      summary: Изменить комнату (владелец или администратор)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Rooms]
+      summary: Удалить комнату вместе с сообщениями (владелец или администратор)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Удалена }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/rooms/{id}/messages:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Messages]
+      summary: История сообщений (курсорная пагинация, поиск). Доступна гостю
+      parameters:
+        - { name: before, in: query, schema: { type: integer, minimum: 1 }, description: Вернуть сообщения с id меньше указанного }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: Поиск по тексту }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MessagePage' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Messages]
+      summary: Отправить сообщение (рассылается подписчикам комнаты по WebSocket)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        '201': { description: Создано, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /api/messages/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Messages]
+      summary: Редактировать своё сообщение
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, minLength: 1, maxLength: 2000 } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Messages]
+      summary: Удалить сообщение (автор или администратор)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Удалено }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: Список пользователей
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UserPage' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admin/users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Admin]
+      summary: Изменить роль и/или заблокировать пользователя
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { role: { type: string, enum: [user, admin] }, isBanned: { type: boolean } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/admin/stats:
+    get:
+      tags: [Admin]
+      summary: Статистика системы
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { users: { type: integer }, rooms: { type: integer }, messages: { type: integer }, online: { type: integer } } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/online:
+    get:
+      tags: [System]
+      summary: Пользователи онлайн
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { online: { type: array, items: { type: object, properties: { id: { type: integer }, username: { type: string } } } } } } } } }
+  /api/health:
+    get:
+      tags: [System]
+      summary: Проверка работоспособности
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string, example: ok }, uptime: { type: integer } } } } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+  responses:
+    ValidationError: { description: Ошибка валидации, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Не авторизован, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Недостаточно прав, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Не найдено, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TooMany: { description: Превышен лимит запросов, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties: { code: { type: string, example: VALIDATION_ERROR }, message: { type: string }, details: { type: object } }
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 24, example: alice }
+        password: { type: string, minLength: 8, maxLength: 72, example: Alice12345 }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        role: { type: string, enum: [user, admin] }
+        isBanned: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time, nullable: true }
+    AuthResult:
+      type: object
+      properties: { token: { type: string, description: JWT HS256 }, user: { $ref: '#/components/schemas/User' } }
+    RoomInput:
+      type: object
+      properties: { name: { type: string, minLength: 2, maxLength: 40 }, description: { type: string, maxLength: 200 } }
+    Room:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        ownerId: { type: integer }
+        ownerName: { type: string }
+        messageCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+    Message:
+      type: object
+      properties:
+        id: { type: integer }
+        roomId: { type: integer }
+        userId: { type: integer }
+        username: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time, nullable: true }
+    Pagination:
+      type: object
+      properties: { page: { type: integer }, limit: { type: integer }, total: { type: integer }, pages: { type: integer } }
+    RoomPage:
+      allOf: [{ $ref: '#/components/schemas/Pagination' }, { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Room' } } } }]
+    UserPage:
+      allOf: [{ $ref: '#/components/schemas/Pagination' }, { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/User' } } } }]
+    MessagePage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        hasMore: { type: boolean }
+        nextBefore: { type: integer, nullable: true, description: Курсор для следующего запроса (параметр before) }

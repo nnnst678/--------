@@ -1,0 +1,20 @@
+{
+  "name": "online-chat",
+  "version": "1.0.0",
+  "description": "Курсовая работа: веб-приложение «Чат» с общением в реальном времени (WebSocket), чистый HTML/CSS/JS на клиенте, Node.js на сервере",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "migrate": "node --disable-warning=ExperimentalWarning server/migrate.js",
+    "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/**/*.test.js\"",
+    "coverage": "node --disable-warning=ExperimentalWarning --test --experimental-test-coverage --test-coverage-exclude=\"tests/**\" \"tests/**/*.test.js\"",
+    "bench": "node --disable-warning=ExperimentalWarning scripts/bench.js"
+  }
+}

@@ -1,0 +1,13 @@
+services:
+  chat:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Задайте JWT_SECRET (минимум 32 символа) в файле .env}
+      TRUST_PROXY: "false"
+    volumes:
+      - chat-data:/app/data
+    restart: unless-stopped
+volumes:
+  chat-data:
